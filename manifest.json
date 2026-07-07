@@ -1,9 +1,9 @@
 ﻿{
 	"id": "obsidian-assets-viewer",
 	"name": "Game Assets Viewer",
-	"version": "1.0.0",
-	"minAppVersion": "1.0.0",
-	"description": "Lie des dossiers de projet de jeu (Godot, Unity, Unreal) à Obsidian et prévisualise images, textures 2D, modèles 3D, sons et vidéos.",
+	"version": "1.1.0",
+	"minAppVersion": "1.4.0",
+	"description": "Lie des dossiers de projet de jeu (Godot, Unity, Unreal) a Obsidian et previsualise images, textures, modeles 3D, sons et videos.",
 	"author": "leherpeux",
 	"isDesktopOnly": true
 }

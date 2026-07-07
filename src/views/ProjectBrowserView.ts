@@ -1,13 +1,19 @@
-﻿import { ItemView, WorkspaceLeaf, setIcon } from 'obsidian';
+﻿import { ItemView, Menu, WorkspaceLeaf, setIcon } from 'obsidian';
 import type { IAssetsViewerPlugin } from '../pluginTypes';
 import { FileTreeNode, LinkedProject } from '../types';
 import { getCategoryIcon } from '../assetTypes';
+import { formatGameAssetEmbed, formatGameScriptEmbed, formatProjectFolderReference, insertEmbedAtCursor } from '../embedUtils';
+import { appendExternalAppMenuItems, hasExternalOpenOptions } from '../externalApps';
+import { isCodeEditorConfigured, launchCodeEditor } from '../codeEditor';
+import { formatProjectPathSummary, getActiveProjectPath } from '../projectPaths';
+import { setupTreeNodeDrag } from '../treeDrag';
 import { openAssetViewer } from './AssetViewerView';
 
 export const PROJECT_BROWSER_TYPE = 'project-browser-panel';
 
 export class ProjectBrowserView extends ItemView {
 	private activeProjectId: string | null = null;
+	private searchQuery = '';
 
 	constructor(leaf: WorkspaceLeaf, private plugin: IAssetsViewerPlugin) {
 		super(leaf);
@@ -68,6 +74,7 @@ export class ProjectBrowserView extends ItemView {
 			item.createSpan({ text: project.name, cls: 'av-project-name' });
 			item.onclick = () => {
 				this.activeProjectId = project.id;
+				this.searchQuery = '';
 				this.render();
 			};
 		}
@@ -82,22 +89,53 @@ export class ProjectBrowserView extends ItemView {
 		host.empty();
 		const title = host.createDiv({ cls: 'av-tree-title' });
 		title.createSpan({ text: project.name, cls: 'av-tree-project-name' });
-		title.createSpan({ text: project.path, cls: 'av-tree-project-path' });
+		const pathLabel = formatProjectPathSummary(project);
+		title.createSpan({ text: pathLabel, cls: 'av-tree-project-path' });
+		if (!getActiveProjectPath(project)) {
+			title.createSpan({
+				cls: 'av-tree-path-warning',
+				text: ' — chemin inaccessible sur ce PC',
+			});
+		}
+
+		const searchRow = host.createDiv({ cls: 'av-tree-search' });
+		const searchInput = searchRow.createEl('input', {
+			cls: 'av-tree-search-input',
+			attr: { type: 'search', placeholder: 'Rechercher un fichier…' },
+		});
+		searchInput.value = this.searchQuery;
+		searchInput.oninput = () => {
+			this.searchQuery = searchInput.value;
+			this.renderProjectTree(host, project);
+		};
 
 		const tree = host.createDiv({ cls: 'av-file-tree' });
-		const nodes = this.plugin.projectManager.getProjectTree(project.id);
+		const query = this.searchQuery.trim();
 
+		if (query) {
+			const results = this.plugin.projectManager.searchProjectAssets(project.id, query);
+			if (results.length === 0) {
+				tree.createDiv({ cls: 'av-empty-state', text: 'Aucun fichier correspondant.' });
+				return;
+			}
+			for (const node of results) {
+				this.renderFileNode(tree, node, project, 0);
+			}
+			return;
+		}
+
+		const nodes = this.plugin.projectManager.getProjectTree(project.id);
 		if (nodes.length === 0) {
-			tree.createDiv({ cls: 'av-empty-state', text: 'Aucun asset visualisable trouvé dans ce projet.' });
+			tree.createDiv({ cls: 'av-empty-state', text: 'Aucun asset trouvé dans ce projet.' });
 			return;
 		}
 
 		for (const node of nodes) {
-			this.renderNode(tree, node, project.id, 0);
+			this.renderNode(tree, node, project, 0);
 		}
 	}
 
-	private renderNode(parent: HTMLElement, node: FileTreeNode, projectId: string, depth: number) {
+	private renderNode(parent: HTMLElement, node: FileTreeNode, project: LinkedProject, depth: number) {
 		const row = parent.createDiv({ cls: 'av-tree-node', attr: { style: `padding-left: ${depth * 16}px` } });
 
 		if (node.isDirectory) {
@@ -107,43 +145,114 @@ export class ProjectBrowserView extends ItemView {
 			setIcon(folderIcon, 'folder');
 			row.createSpan({ text: node.name, cls: 'av-tree-label' });
 
+			const folderRel = this.relativePath(project, node.path);
+			if (folderRel) {
+				setupTreeNodeDrag(row, formatProjectFolderReference(project.name, folderRel));
+			}
+
 			const childrenHost = parent.createDiv({ cls: 'av-tree-children is-collapsed' });
 			let expanded = false;
+			let childrenRendered = false;
 
 			row.onclick = () => {
 				expanded = !expanded;
 				toggle.setText(expanded ? '▾' : '▸');
 				childrenHost.toggleClass('is-collapsed', !expanded);
-			};
 
-			for (const child of node.children ?? []) {
-				this.renderNode(childrenHost, child, projectId, depth + 1);
-			}
+				if (expanded && !childrenRendered) {
+					childrenRendered = true;
+					const children = this.plugin.projectManager.listDirectory(project.id, node.path);
+					node.children = children;
+					node.childrenLoaded = true;
+					for (const child of children) {
+						this.renderNode(childrenHost, child, project, depth + 1);
+					}
+					if (children.length === 0) {
+						childrenHost.createDiv({ cls: 'av-tree-empty', text: '(vide)' });
+					}
+				}
+			};
 		} else {
-			row.addClass('av-tree-file');
-			const iconEl = row.createSpan({ cls: 'av-tree-icon' });
-			setIcon(iconEl, getCategoryIcon(node.category ?? 'unknown'));
-			row.createSpan({ text: node.name, cls: 'av-tree-label' });
-
-			row.onclick = async () => {
-				const relativePath = node.path.replace(/\\/g, '/');
-				const project = this.plugin.projectManager.getProject(projectId);
-				if (!project) return;
-				const rel = relativePath.slice(project.path.replace(/\\/g, '/').length).replace(/^\//, '');
-				const asset = this.plugin.projectManager.resolveAsset(projectId, rel);
-				if (asset) await openAssetViewer(this.plugin, asset);
-			};
-
-			row.oncontextmenu = (e) => {
-				e.preventDefault();
-				const project = this.plugin.projectManager.getProject(projectId);
-				if (!project) return;
-				const rel = node.path.replace(/\\/g, '/').slice(project.path.replace(/\\/g, '/').length).replace(/^\//, '');
-				const embed = '```game-asset\nproject: ' + project.name + '\npath: ' + rel + '\n```';
-				navigator.clipboard.writeText(embed);
-			};
-			row.setAttr('title', 'Clic : ouvrir | Clic droit : copier l\'embed markdown');
+			this.renderFileNode(parent, node, project, depth);
 		}
+	}
+
+	private renderFileNode(parent: HTMLElement, node: FileTreeNode, project: LinkedProject, depth: number) {
+		const row = parent.createDiv({ cls: 'av-tree-node av-tree-file', attr: { style: `padding-left: ${depth * 16}px` } });
+		const iconEl = row.createSpan({ cls: 'av-tree-icon' });
+		setIcon(iconEl, getCategoryIcon(node.category ?? 'unknown'));
+		row.createSpan({ text: node.name, cls: 'av-tree-label' });
+
+		const rel = this.relativePath(project, node.path);
+		if (!rel) return;
+
+		const asset = this.plugin.projectManager.resolveAsset(project.id, rel);
+		const embed = asset?.category === 'script'
+			? formatGameScriptEmbed(project.name, rel)
+			: formatGameAssetEmbed(project.name, rel);
+		setupTreeNodeDrag(row, embed);
+
+		row.onclick = async () => {
+			if (asset) await openAssetViewer(this.plugin, asset);
+		};
+
+		row.oncontextmenu = (e) => {
+			e.preventDefault();
+			const assetCtx = this.plugin.projectManager.resolveAsset(project.id, rel);
+			const embed = formatGameAssetEmbed(project.name, rel);
+
+			const menu = new Menu();
+				if (assetCtx) {
+					const hasExternalApps = hasExternalOpenOptions(
+						project,
+						this.plugin.settings.engineLaunchers,
+						this.plugin.settings.toolApps,
+						assetCtx,
+					);
+					appendExternalAppMenuItems(
+						menu,
+						project,
+						this.plugin.settings.engineLaunchers,
+						this.plugin.settings.toolApps,
+						assetCtx,
+					);
+					if (hasExternalApps) menu.addSeparator();
+
+					if (assetCtx.category === 'script' && isCodeEditorConfigured(this.plugin.settings.codeEditor)) {
+						menu.addItem(item => item
+							.setTitle(`Ouvrir dans ${this.plugin.settings.codeEditor.name}`)
+							.setIcon('code')
+							.onClick(() => void launchCodeEditor(
+								this.plugin.settings.codeEditor,
+								assetCtx.absolutePath,
+								{ projectPath: getActiveProjectPath(project) ?? undefined },
+							)));
+					}
+				}
+				menu.addItem(item => item
+					.setTitle('Insérer l\'embed dans la note')
+					.setIcon('document')
+					.onClick(() => insertEmbedAtCursor(this.plugin.app, embed)));
+				if (assetCtx?.category === 'script') {
+					menu.addItem(item => item
+						.setTitle('Insérer embed script')
+						.setIcon('code')
+						.onClick(() => insertEmbedAtCursor(
+							this.plugin.app,
+							formatGameScriptEmbed(project.name, rel),
+						)));
+				}
+				menu.addItem(item => item
+				.setTitle('Copier l\'embed')
+				.setIcon('copy')
+				.onClick(() => void navigator.clipboard.writeText(embed)));
+			menu.showAtMouseEvent(e);
+		};
+		row.setAttr('title', 'Clic : ouvrir | Glisser : insérer dans une note | Clic droit : menu');
+	}
+
+	private relativePath(project: LinkedProject, absolutePath: string): string | null {
+		return this.plugin.projectManager.relativePathForProject(project, absolutePath);
 	}
 }
 

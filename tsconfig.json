@@ -1,4 +1,4 @@
-{
+﻿{
   "compilerOptions": {
     "baseUrl": ".",
     "inlineSourceMap": true,
@@ -20,5 +20,9 @@
   },
   "include": [
     "**/*.ts"
+  ],
+  "exclude": [
+    "tests",
+    "vitest.config.ts"
   ]
 }

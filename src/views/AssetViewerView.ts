@@ -1,16 +1,26 @@
 ﻿import { ItemView, WorkspaceLeaf } from 'obsidian';
 import type { IAssetsViewerPlugin } from '../pluginTypes';
 import { AssetRef } from '../types';
-import { formatCategoryLabel } from '../assetTypes';
+import { appendCodeEditorButton } from '../codeEditor';
+import { getExternalOnlyHint, formatCategoryLabel, isPreviewableAsset } from '../assetTypes';
+import { appendExternalAppButtons } from '../externalApps';
+import { getActiveProjectPath } from '../projectPaths';
 import { renderImage, renderTexture2D } from '../renderers/imageRenderer';
 import { renderVideo } from '../renderers/videoRenderer';
 import { renderAudio } from '../renderers/audioRenderer';
 import { renderModel3D } from '../renderers/model3dRenderer';
+import { renderCode } from '../renderers/codeRenderer';
 
 export const ASSET_VIEWER_TYPE = 'assets-viewer-panel';
 
+export interface AssetViewOptions {
+	line?: number;
+	column?: number;
+}
+
 export class AssetViewerView extends ItemView {
 	asset: AssetRef | null = null;
+	private viewOptions: AssetViewOptions = {};
 	private cleanup: (() => void) | null = null;
 
 	constructor(leaf: WorkspaceLeaf, private plugin: IAssetsViewerPlugin) {
@@ -29,8 +39,9 @@ export class AssetViewerView extends ItemView {
 		return 'eye';
 	}
 
-	async setAsset(asset: AssetRef) {
+	async setAsset(asset: AssetRef, options?: AssetViewOptions) {
 		this.asset = asset;
+		this.viewOptions = options ?? {};
 		this.render();
 	}
 
@@ -64,18 +75,43 @@ export class AssetViewerView extends ItemView {
 
 		this.disposeRenderer();
 
+		const project = this.plugin.projectManager.getProject(this.asset.projectId);
 		const header = container.createDiv({ cls: 'av-asset-header' });
 		header.createEl('h3', { text: this.asset.fileName });
 		header.createSpan({
 			cls: 'av-asset-badge',
 			text: formatCategoryLabel(this.asset.category),
 		});
+		const pathText = this.viewOptions.line
+			? `${this.asset.relativePath}:${this.viewOptions.line}`
+			: this.asset.relativePath;
 		header.createSpan({
 			cls: 'av-asset-path',
-			text: this.asset.relativePath,
+			text: pathText,
+		});
+
+		appendExternalAppButtons(
+			header,
+			project,
+			this.plugin.settings.engineLaunchers,
+			this.plugin.settings.toolApps,
+			this.asset,
+		);
+		const actionHost = header.querySelector('.av-external-apps') ?? header;
+		appendCodeEditorButton(actionHost as HTMLElement, this.plugin.settings.codeEditor, this.asset.absolutePath, {
+			line: this.viewOptions.line,
+			column: this.viewOptions.column,
+			projectPath: project ? getActiveProjectPath(project) ?? undefined : undefined,
 		});
 
 		const viewerHost = container.createDiv({ cls: 'av-viewer-host' });
+
+		if (!isPreviewableAsset(this.asset.fileName)) {
+			const hint = getExternalOnlyHint(this.asset.fileName)
+				?? 'Prévisualisation non disponible pour ce format.';
+			viewerHost.createDiv({ cls: 'av-unsupported', text: hint });
+			return;
+		}
 
 		switch (this.asset.category) {
 			case 'image':
@@ -91,7 +127,16 @@ export class AssetViewerView extends ItemView {
 				this.cleanup = renderAudio(viewerHost, this.asset);
 				break;
 			case 'model3d':
-				this.cleanup = renderModel3D(viewerHost, this.asset, this.plugin.settings.modelBackground);
+				this.cleanup = renderModel3D(viewerHost, this.asset, this.plugin.settings.model3d);
+				break;
+			case 'script':
+				this.cleanup = renderCode(viewerHost, this.asset, {
+					line: this.viewOptions.line,
+					column: this.viewOptions.column,
+					projectName: project?.name,
+					codeEditor: this.plugin.settings.codeEditor,
+					projectPath: project ? getActiveProjectPath(project) ?? undefined : undefined,
+				});
 				break;
 			default:
 				viewerHost.createDiv({
@@ -102,10 +147,16 @@ export class AssetViewerView extends ItemView {
 	}
 }
 
-export async function openAssetViewer(plugin: IAssetsViewerPlugin, asset: AssetRef) {
+export async function openAssetViewer(
+	plugin: IAssetsViewerPlugin,
+	asset: AssetRef,
+	options?: AssetViewOptions,
+) {
+	plugin.lastViewedAsset = asset;
+	plugin.lastViewOptions = options ?? {};
 	const leaf = plugin.app.workspace.getLeaf('tab');
 	await leaf.setViewState({ type: ASSET_VIEWER_TYPE, active: true });
 	const view = leaf.view as AssetViewerView;
-	await view.setAsset(asset);
+	await view.setAsset(asset, options);
 	plugin.app.workspace.revealLeaf(leaf);
 }

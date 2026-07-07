@@ -1,24 +1,39 @@
 ﻿import { AssetRef } from '../types';
-import { fileToBlobUrl, getMimeType } from '../fsUtils';
+import { fileToBlobUrlAsync, getMimeType } from '../fsUtils';
+import type { RenderContext } from '../renderContext';
 
-export function renderAudio(container: HTMLElement, asset: AssetRef): () => void {
+export function renderAudio(container: HTMLElement, asset: AssetRef, ctx?: RenderContext): () => void {
 	const wrapper = container.createDiv({ cls: 'av-audio-viewer' });
+	if (ctx?.embed) wrapper.addClass('av-embed-inline');
+
 	const toolbar = wrapper.createDiv({ cls: 'av-viewer-toolbar' });
 	toolbar.createSpan({ text: asset.fileName, cls: 'av-viewer-filename' });
 
-	const visual = wrapper.createDiv({ cls: 'av-audio-visual' });
-	visual.createEl('div', { cls: 'av-audio-icon', text: '♪' });
-
-	const audio = wrapper.createEl('audio', {
+	const viewport = wrapper.createDiv({ cls: 'av-audio-viewport' });
+	const loading = viewport.createDiv({ cls: 'av-loading', text: 'Chargement audio…' });
+	const audio = viewport.createEl('audio', {
 		cls: 'av-audio',
-		attr: { controls: 'true', preload: 'metadata' },
+		attr: { controls: 'true', preload: 'metadata', 'aria-label': asset.fileName },
 	});
 
-	const url = fileToBlobUrl(asset.absolutePath, getMimeType(asset.fileName));
-	audio.src = url;
+	let url: string | null = null;
+	let cancelled = false;
+
+	void fileToBlobUrlAsync(asset.absolutePath, getMimeType(asset.fileName)).then((blobUrl) => {
+		if (cancelled) {
+			URL.revokeObjectURL(blobUrl);
+			return;
+		}
+		url = blobUrl;
+		loading.remove();
+		audio.src = blobUrl;
+	}).catch(() => {
+		loading.setText('Erreur de chargement audio.');
+	});
 
 	return () => {
+		cancelled = true;
 		audio.pause();
-		URL.revokeObjectURL(url);
+		if (url) URL.revokeObjectURL(url);
 	};
 }

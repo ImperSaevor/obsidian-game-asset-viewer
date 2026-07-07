@@ -101,6 +101,23 @@
 	background: var(--background-modifier-hover);
 }
 
+.av-tree-draggable {
+	cursor: grab;
+}
+
+.av-tree-draggable:active {
+	cursor: grabbing;
+}
+
+.av-tree-path-warning {
+	font-size: 0.75em;
+	color: var(--text-warning);
+}
+
+.av-project-paths {
+	margin-bottom: 12px;
+}
+
 .av-tree-folder {
 	font-weight: 500;
 }
@@ -134,6 +151,10 @@
 }
 
 .av-asset-header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
 	margin-bottom: 12px;
 }
 
@@ -328,4 +349,126 @@
 	border-radius: 6px;
 	font-size: 0.85em;
 	overflow-x: auto;
+}
+
+/* Modals — picker & open with */
+.av-embed-picker,
+.av-open-with-modal {
+	max-width: 720px;
+}
+
+.av-picker-tabs {
+	display: flex;
+	gap: 8px;
+	margin-bottom: 12px;
+}
+
+.av-picker-tab {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 8px 12px;
+	border-radius: 6px;
+	border: 1px solid var(--background-modifier-border);
+	cursor: pointer;
+	font-size: 0.9em;
+}
+
+.av-picker-tab:hover {
+	background: var(--background-modifier-hover);
+}
+
+.av-picker-tab.is-active {
+	background: var(--background-modifier-active-hover);
+	border-color: var(--interactive-accent);
+}
+
+.av-picker-tab-icon {
+	display: flex;
+	width: 16px;
+	height: 16px;
+}
+
+.av-picker-body {
+	margin-bottom: 12px;
+}
+
+.av-picker-layout {
+	display: flex;
+	gap: 12px;
+	min-height: 280px;
+	max-height: 50vh;
+}
+
+.av-picker-sidebar {
+	flex: 0 0 160px;
+	border-right: 1px solid var(--background-modifier-border);
+	padding-right: 8px;
+	overflow: auto;
+}
+
+.av-picker-main {
+	flex: 1;
+	min-width: 0;
+	overflow: auto;
+}
+
+.av-picker-preview {
+	margin-bottom: 12px;
+}
+
+.av-picker-preview h4 {
+	margin: 0 0 8px;
+}
+
+.av-picker-hint {
+	color: var(--text-muted);
+	font-size: 0.9em;
+}
+
+.av-picker-footer {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
+.av-tree-file.is-selected {
+	background: var(--background-modifier-active-hover);
+	border: 1px solid var(--interactive-accent);
+}
+
+.av-picker-project-info h3 {
+	margin-top: 0;
+}
+
+.av-open-with-filename {
+	font-weight: 600;
+	margin-bottom: 12px;
+}
+
+.av-open-with-list {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin-bottom: 16px;
+}
+
+.av-open-with-option {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 10px 12px;
+	border-radius: 6px;
+	border: 1px solid var(--background-modifier-border);
+	cursor: pointer;
+}
+
+.av-open-with-option:hover {
+	background: var(--background-modifier-hover);
+}
+
+.av-open-with-icon {
+	display: flex;
+	width: 18px;
+	height: 18px;
 }

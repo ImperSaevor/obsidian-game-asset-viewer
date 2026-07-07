@@ -1,6 +1,7 @@
-import esbuild from "esbuild";
+﻿import esbuild from "esbuild";
 import process from "process";
 import builtins from "builtin-modules";
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from "fs";
 
 const banner =
 `/*
@@ -10,6 +11,26 @@ if you want to view the source, please visit the github repository of this plugi
 `;
 
 const prod = (process.argv[2] === "production");
+const VAULT_PLUGIN_DIR = process.env.OBSIDIAN_VAULT_PLUGIN
+	?? "H:/Mon Drive/Syncro/Obsidian/Perso/.obsidian/plugins/obsidian-assets-viewer";
+const PLUGIN_FILES = ["main.js", "manifest.json", "styles.css"];
+
+function deployToVault() {
+	if (!existsSync(VAULT_PLUGIN_DIR)) return;
+	for (const file of PLUGIN_FILES) {
+		if (!existsSync(file)) continue;
+		copyFileSync(file, `${VAULT_PLUGIN_DIR}/${file}`);
+	}
+	// Obsidian rejette un manifest.json avec BOM UTF-8
+	const manifestPath = `${VAULT_PLUGIN_DIR}/manifest.json`;
+	if (existsSync(manifestPath)) {
+		const raw = readFileSync(manifestPath);
+		if (raw[0] === 0xEF && raw[1] === 0xBB && raw[2] === 0xBF) {
+			writeFileSync(manifestPath, raw.subarray(3));
+		}
+	}
+	console.log(`[deploy] synced to ${VAULT_PLUGIN_DIR}`);
+}
 
 const context = await esbuild.context({
 	banner: {
@@ -39,11 +60,21 @@ const context = await esbuild.context({
 	treeShaking: true,
 	outfile: "main.js",
 	minify: prod,
+	plugins: prod ? [] : [{
+		name: "deploy-to-vault",
+		setup(build) {
+			build.onEnd((result) => {
+				if (result.errors.length === 0) deployToVault();
+			});
+		},
+	}],
 });
 
 if (prod) {
 	await context.rebuild();
+	deployToVault();
 	process.exit(0);
 } else {
 	await context.watch();
+	deployToVault();
 }
